@@ -1,0 +1,17 @@
+# datasets and large files
+Datasets/
+data/
+*.zip
+
+# models and outputs
+*.pt
+*.pth
+checkpoints/
+
+# Python / Jupyter
+__pycache__/
+.ipynb_checkpoints/
+.venv/
+
+# secrets
+.env
