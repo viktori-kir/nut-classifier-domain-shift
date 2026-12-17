@@ -69,9 +69,9 @@ Train/validation split by physical object or capture session, not by image (Haze
 
 ### Test set
 
-Test set will be gathered manually with own phone photos. For each class, nuts and dried fruits were purchased in the same form as in the train data. For each class, nuts were taken from 2–3 different origins (bazaar, supermarket, marketplace). The photos will be taken under different lighting conditions, with different backgrounds, and with a different number of objects. The photos will not contain GPS coordinates, people, or faces in the frame.
+The test set consists of 401 photos taken with my own phone (12 class–form combinations, 30–37 photos each; peanut 67, pistachio 64, hazelnut 63, raisin 68). Nuts and dried fruits were bought in the same forms as in the training data, from 2–3 origins per class (bazaar, supermarket, marketplace). Photos vary in lighting, background, number of objects and angle. The photos do not contain GPS coordinates, people, or faces in the frame.
 
-The parameters of the photos as follows:
+The parameters of the photos are as follows:
 | Column | Values |
 |--|--|
 | file | file name of the photo |
@@ -84,8 +84,10 @@ The parameters of the photos as follows:
 | angle	| top / side / close |
 | origin | bazaar / supermarket / marketplace / home |
 | session | ID of photo session, photo session - several photos of one object made in a row |
+| notes | free-text details, e.g. type of cloth or plate |
 
-For test dataset about 360 photos: ~30 per class–form combination (12 combinations; classes with two forms get ~60). All photos will be taken at home; origin records where each batch of items came from. The test set will be committed before any training and never changed afterwards.
+`origin = home` means items that were already at home before the project started. A session is a series of 2–3 photos of the same arrangement (same items, light, background and count) taken in a row from different angles.
+The repository contains reduced copies (longest side 2048 px, EXIF removed), created with `make_test_copies.py`. The original photos with full EXIF are kept locally and can be shown at the defense. All parameters are stored in `metadata.csv`. The test set is committed before any training and will not be changed afterwards; integrity can be checked with `sha256sum -c test_set_sha256.txt`.
 
 
 ## 4. Hypotheses
