@@ -24,19 +24,18 @@ MEAN, STD = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]
 
 
 class NutDataset(Dataset):
-    """Картинки из таблицы df: колонка path (относительно root) и колонка class."""
-
-    def __init__(self, df, root, transform):
-        self.paths = [Path(root) / p for p in df["path"]]
+    def __init__(self, df, root, transform, bg=None):
+        self.rel = list(df["path"])                      # путь относительно root, по нему ищем маску
+        self.paths = [Path(root) / p for p in self.rel]
         self.labels = [CLASS_TO_IDX[c] for c in df["class"]]
         self.transform = transform
-
-    def __len__(self):
-        return len(self.paths)
+        self.bg = bg                                      # BackgroundRandomizer или None
 
     def __getitem__(self, i):
         with Image.open(self.paths[i]) as im:
-            img = im.convert("RGB")        # PNG с прозрачностью и ч/б картинки -> 3 канала
+            img = im.convert("RGB")
+        if self.bg is not None:
+            img = self.bg(img, self.rel[i])               # E1: замена фона до обычных аугментаций
         return self.transform(img), self.labels[i]
 
 
@@ -82,7 +81,7 @@ def balanced_sampler(labels):
 
 
 def make_loaders(splits_csv, data_root, metadata_csv=None, test_root=None,
-                 batch_size=64, num_workers=None, balanced=True, size=224, seed=42):
+                 batch_size=64, num_workers=None, balanced=True, size=224, seed=42, bg=None):
     if num_workers is None:
         num_workers = os.cpu_count()                     # в Colab обычно 2; столько процессов готовят батчи
     common = dict(num_workers=num_workers, pin_memory=True,
@@ -90,7 +89,7 @@ def make_loaders(splits_csv, data_root, metadata_csv=None, test_root=None,
     splits = pd.read_csv(splits_csv, keep_default_na=False)
     splits = splits[splits["split"] != "purged"]          # выброшенные соседи границы не используем
 
-    train_ds = NutDataset(splits[splits["split"] == "train"], data_root, build_transforms(True, size))
+    train_ds = NutDataset(splits[splits["split"] == "train"], data_root, build_transforms(True, size), bg=bg)
     val_ds = NutDataset(splits[splits["split"] == "val"], data_root, build_transforms(False, size))
 
     g = torch.Generator().manual_seed(seed)              # воспроизводимый порядок батчей

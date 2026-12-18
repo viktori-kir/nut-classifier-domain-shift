@@ -41,6 +41,9 @@ def parse_args():
     p.add_argument("--data-root", default="/content/Datasets")
     p.add_argument("--out", default="runs")
     p.add_argument("--resume", action="store_true", help="продолжить с last.pt")
+    p.add_argument("--bg-random", action="store_true", help="E1: замена фона у train-картинок")
+    p.add_argument("--mask-root", default="/content/masks_320")
+    p.add_argument("--bg-root", default="/content/dtd_320")
     return p.parse_args()
 
 
@@ -88,13 +91,18 @@ def metrics(logits, labels):
 def main():
     args = parse_args()
     lr = args.lr or (1e-3 if args.model == "cnn" else 3e-4)
-    run_dir = Path(args.out) / f"{args.model}_s{args.seed}"
+    run_dir = Path(args.out) / f"{args.model}_s{args.seed}{'_bg' if args.bg_random else ''}"
     run_dir.mkdir(parents=True, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     set_seed(args.seed)
+    bg = None
+    if args.bg_random:
+        from bg_augment import BackgroundRandomizer
+        bg = BackgroundRandomizer(args.mask_root, args.bg_root)
     loaders = make_loaders(args.splits, args.data_root, batch_size=args.batch_size,
-                           balanced=not args.no_balanced, seed=args.seed)
+                           balanced=not args.no_balanced, seed=args.seed, bg=bg)
+
     model = build_model(args.model, len(CLASSES), pretrained=not args.no_pretrained).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=args.weight_decay)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)   # lr плавно падает до 0
@@ -118,6 +126,8 @@ def main():
     if not log_path.exists():
         with open(log_path, "w", newline="") as f:
             csv.writer(f).writerow(fields)
+
+
 
     for epoch in range(start_epoch, args.epochs):
         t = time.time()
