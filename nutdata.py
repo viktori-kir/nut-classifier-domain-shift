@@ -24,12 +24,16 @@ MEAN, STD = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]
 
 
 class NutDataset(Dataset):
+    """Картинки из таблицы df: колонка path (относительно root) и колонка class."""
     def __init__(self, df, root, transform, bg=None):
         self.rel = list(df["path"])                      # путь относительно root, по нему ищем маску
         self.paths = [Path(root) / p for p in self.rel]
         self.labels = [CLASS_TO_IDX[c] for c in df["class"]]
         self.transform = transform
-        self.bg = bg                                      # BackgroundRandomizer или None
+        self.bg = bg                                      # BackgroundRandomizer или None           
+
+    def __len__(self):
+        return len(self.paths)
 
     def __getitem__(self, i):
         with Image.open(self.paths[i]) as im:
