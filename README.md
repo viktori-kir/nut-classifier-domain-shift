@@ -100,6 +100,8 @@ The repository contains reduced copies (longest side 2048 px, EXIF removed), cre
 
 - **H4. Selective prediction.** A confidence threshold is chosen on validation so that accuracy on answered images is 95%. Applied to phone photos, the same threshold gives lower accuracy and lower coverage. Confirmed if (a) the upper bound of the bootstrap 95% CI of phone accuracy at this threshold is below 95%, and (b) phone coverage is lower than validation coverage (CI of the difference above 0).
 
+  *Upd., 18.12.2026, after training and before any evaluation on the test set.* Validation accuracy without any threshold is above 99%, so the threshold defined above answers 100% of validation images and part (b) cannot be tested. H4 is therefore also evaluated with a coverage-based threshold chosen on validation: the 5% least confident validation images (maximum softmax probability) are rejected, so validation coverage is 95%. The same criteria (a) and (b) are applied to phone photos with this threshold. Both versions are reported.
+
 
 ### Extra hypotheses
 - **E1. Background randomisation.** Each source has its own background: green (Dry Fruit), white (AllerNuts), black (Pistachio, Walnut), wooden board (Hazelnuts). Training with segmented objects pasted on random backgrounds, plus resolution and colour augmentation, improves phone macro-F1 compared with standard augmentation, with the same model, steps and seeds. Confirmed if the paired-bootstrap CI of (phone macro-F1 with background randomisation − phone macro-F1 with standard augmentation) is above 0 for each of the 3 seeds.
