@@ -6,6 +6,7 @@
                            "metadata.csv", "/content/test_set")
     for x, y in loaders["train"]: ...
 """
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -47,7 +48,9 @@ def build_transforms(train, size=224):
             transforms.RandomHorizontalFlip(),
             transforms.RandomVerticalFlip(),                         # у ореха на столе нет "верха"
             transforms.RandomRotation(20),
-            transforms.ColorJitter(0.3, 0.3, 0.3, 0.05),             # яркость, контраст, насыщенность, оттенок
+            # яркость, контраст, насыщенность. Оттенок (hue) не трогаем: цвет - признак класса
+            # (тёмный/светлый изюм, зелёная фисташка), и hue - самая медленная операция здесь
+            transforms.ColorJitter(brightness=0.3, contrast=0.3, saturation=0.3),
             transforms.ToTensor(),
             transforms.Normalize(MEAN, STD),
         ])
@@ -79,7 +82,11 @@ def balanced_sampler(labels):
 
 
 def make_loaders(splits_csv, data_root, metadata_csv=None, test_root=None,
-                 batch_size=64, num_workers=2, balanced=True, size=224, seed=42):
+                 batch_size=64, num_workers=None, balanced=True, size=224, seed=42):
+    if num_workers is None:
+        num_workers = os.cpu_count()                     # в Colab обычно 2; столько процессов готовят батчи
+    common = dict(num_workers=num_workers, pin_memory=True,
+                  persistent_workers=num_workers > 0)    # не перезапускать процессы в каждой эпохе
     splits = pd.read_csv(splits_csv, keep_default_na=False)
     splits = splits[splits["split"] != "purged"]          # выброшенные соседи границы не используем
 
@@ -89,17 +96,16 @@ def make_loaders(splits_csv, data_root, metadata_csv=None, test_root=None,
     g = torch.Generator().manual_seed(seed)              # воспроизводимый порядок батчей
     if balanced:
         train_loader = DataLoader(train_ds, batch_size, sampler=balanced_sampler(train_ds.labels),
-                                  num_workers=num_workers, pin_memory=True, generator=g)
+                                  generator=g, **common)
     else:
-        train_loader = DataLoader(train_ds, batch_size, shuffle=True,
-                                  num_workers=num_workers, pin_memory=True, generator=g)
+        train_loader = DataLoader(train_ds, batch_size, shuffle=True, generator=g, **common)
     loaders = {
         "train": train_loader,
-        "val": DataLoader(val_ds, batch_size, shuffle=False, num_workers=num_workers, pin_memory=True),
+        "val": DataLoader(val_ds, batch_size, shuffle=False, **common),
     }
     if metadata_csv is not None:
         test_df = load_test_table(metadata_csv, test_root)
         test_ds = NutDataset(test_df, test_root, build_transforms(False, size))
-        loaders["test"] = DataLoader(test_ds, batch_size, shuffle=False, num_workers=num_workers)
+        loaders["test"] = DataLoader(test_ds, batch_size, shuffle=False, **common)
         loaders["test_table"] = test_df                    # метаданные для разбора по условиям (E3)
     return loaders
