@@ -63,8 +63,9 @@ One class per photo, 1 to 15 pieces. No mixes, halves, crushed, coated or flavou
 
 For Walnut 4-Class licence is not stated — dataset is used for training only, not redistributed. No dataset images are committed. Sent email to author with request for approval on 15.12.2026.
 
-### Splits 
-Train/validation split by physical object or capture session, not by image (Hazelnuts by nut_id, AllerNuts by capture time); near-duplicates removed across all sources before splitting.
+
+### Splits
+Train/validation split (80/20) by group, stratified by class + source + form, seed 42. Groups: Hazelnuts by nut_id; Pistachio and Walnut one image per group; Dry Fruit and AllerNuts, where one object or batch is photographed as a sequence, by contiguous chunks of the sequence (Dry Fruit: 5 chunks of 192 frames per subtype; AllerNuts: 10 time-ordered chunks per class). Training frames within 8 positions of a validation frame in the same sequence are excluded (224 images, 0.8%). Near-duplicates (pHash, two-stage) are merged into one group before splitting; pairs from different classes are not merged.
 
 
 ### Test set
