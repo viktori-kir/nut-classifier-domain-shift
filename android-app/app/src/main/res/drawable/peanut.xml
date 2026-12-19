@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- декоративный арахис с главного экрана (тот же контур, что в макете) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="90dp" android:height="56dp"
+    android:viewportWidth="90" android:viewportHeight="56">
+    <path android:fillColor="#D9A25F" android:strokeColor="#9C6A35" android:strokeWidth="2"
+        android:pathData="M14,28c0,-12 9,-20 19,-20 6,0 9,4 12,4s6,-4 12,-4c10,0 19,8 19,20s-9,20 -19,20c-6,0 -9,-4 -12,-4s-6,4 -12,4C23,48 14,40 14,28z" />
+    <path android:fillColor="#9C6A35"
+        android:pathData="M26.4,22a1.6,1.6 0,1 1,3.2 0a1.6,1.6 0,1 1,-3.2 0M32.4,32a1.6,1.6 0,1 1,3.2 0a1.6,1.6 0,1 1,-3.2 0M56.4,24a1.6,1.6 0,1 1,3.2 0a1.6,1.6 0,1 1,-3.2 0M62.4,34a1.6,1.6 0,1 1,3.2 0a1.6,1.6 0,1 1,-3.2 0" />
+</vector>
