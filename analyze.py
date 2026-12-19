@@ -1,5 +1,4 @@
-"""Анализ результатов: гипотезы H1-H4 и E3. Только читает сохранённые логиты.
-
+"""Анализ результатов: гипотезы H1-H4, E1 и E3. Только читает сохранённые логиты.
 Запуск (после predict.py), из корня репозитория:
     python analyze.py --runs /content/drive/MyDrive/DL_final/runs --out results
 
@@ -105,10 +104,11 @@ def ci(values):
 
 
 # ---------------- загрузка ----------------
-def load_runs(runs_dir):
+def load_runs(runs_dir, suffix=""):
+    """suffix="" - обычные прогоны <model>_s<seed>; suffix="_bg" - прогоны E1."""
     runs = {}
     for d in sorted(Path(runs_dir).iterdir()):
-        m = re.fullmatch(r"(cnn|resnet18)_s(\d+)", d.name)
+        m = re.fullmatch(r"(cnn|resnet18)_s(\d+)" + re.escape(suffix), d.name)
         if m and (d / "test_logits.npy").exists():
             runs[(m.group(1), int(m.group(2)))] = {
                 s: (np.load(d / f"{s}_logits.npy"), np.load(d / f"{s}_labels.npy")) for s in ("val", "test")}
@@ -129,14 +129,15 @@ def main():
 
     runs = load_runs(args.runs)
     assert runs, "no runs with test_logits.npy - run predict.py first"
-    print("runs:", sorted(runs))
+    bg_runs = load_runs(args.runs, "_bg")                 # E1; H1-H4 и E3 считаются только по обычным прогонам
+    print("runs:", sorted(runs), "| E1 runs:", sorted(bg_runs))
 
     splits = pd.read_csv(args.splits, keep_default_na=False)
     val_tab = splits[splits["split"] == "val"].reset_index(drop=True)      # тот же порядок, что в загрузчике
     test_tab = pd.read_csv(args.metadata, dtype=str, keep_default_na=False)
     yv = np.array([CLASSES.index(c) for c in val_tab["class"]])
     yt = np.array([CLASSES.index(c) for c in test_tab["class"]])
-    for key, r in runs.items():                                          # порядок строк совпадает с логитами
+    for key, r in {**runs, **{k + ("bg",): v for k, v in bg_runs.items()}}.items():   # порядок строк совпадает с логитами
         assert (r["val"][1] == yv).all() and (r["test"][1] == yt).all(), f"label order mismatch in {key}"
 
     # одни и те же bootstrap-выборки для всех моделей -> сравнения парные
@@ -174,6 +175,40 @@ def main():
     h1 = pd.DataFrame(h1)
     h1.to_csv(out / "h1.csv", index=False)
     print("\n== H1: test macro-F1 (ResNet - CNN) ==\n", h1.round(4).to_string(index=False))
+
+
+    # ---- E1: замена фона vs обычная аугментация, та же модель и seed, парный bootstrap ----
+    e1, e1_cls = [], []
+    for (model, s), r in sorted(bg_runs.items()):
+        if (model, s) not in pred:
+            continue
+        a = softmax(r["test"][0]).argmax(1)                # с заменой фона
+        b = pred[(model, s)]["yhat_t"]                     # baseline
+        diffs = [macro_f1(yt[i], a[i]) - macro_f1(yt[i], b[i]) for i in bt]
+        lo, hi = ci(diffs)
+        e1.append({"model": model, "seed": s,
+                   "val_macro_f1_base": macro_f1(yv, pred[(model, s)]["yhat_v"]),
+                   "val_macro_f1_bg": macro_f1(yv, softmax(r["val"][0]).argmax(1)),
+                   "test_macro_f1_base": macro_f1(yt, b), "test_macro_f1_bg": macro_f1(yt, a),
+                   "diff_bg_minus_base": macro_f1(yt, a) - macro_f1(yt, b),
+                   "ci_lo": lo, "ci_hi": hi, "above_0": lo > 0})
+        fa, fb = per_class_f1(yt, a), per_class_f1(yt, b)  # по классам - exploratory
+        for c in range(K):
+            e1_cls.append({"model": model, "seed": s, "class": CLASSES[c],
+                           "test_f1_base": fb[c], "test_f1_bg": fa[c], "diff": fa[c] - fb[c]})
+        tp = test_tab[["file", "class", "form", "light", "background", "count", "session"]].copy()
+        tp["pred"] = [CLASSES[i] for i in a]
+        tp["conf"] = softmax(r["test"][0]).max(1)
+        tp.to_csv(out / f"test_predictions_{model}_s{s}_bg.csv", index=False)
+    if e1:
+        e1 = pd.DataFrame(e1)
+        e1.to_csv(out / "e1.csv", index=False)
+        pd.DataFrame(e1_cls).to_csv(out / "e1_per_class.csv", index=False)
+        print("\n== E1: test macro-F1 (bg - baseline) ==\n", e1.round(4).to_string(index=False))
+        for model, g in e1.groupby("model"):
+            print(f"  {model}: CI above 0 for {g['above_0'].sum()}/{len(g)} seeds "
+                  f"(E1 confirmed only if all of the registered 3 seeds)")
+
 
     # ---- H2: падение val -> test; val и test пересэмплируются независимо ----
     h2 = []

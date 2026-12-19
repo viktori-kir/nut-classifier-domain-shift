@@ -68,9 +68,19 @@ For Walnut 4-Class licence is not stated — dataset is used for training only, 
 Train/validation split (80/20) by group, stratified by class + source + form, seed 42. Groups: Hazelnuts by nut_id; Pistachio and Walnut one image per group; Dry Fruit and AllerNuts, where one object or batch is photographed as a sequence, by contiguous chunks of the sequence (Dry Fruit: 5 chunks of 192 frames per subtype; AllerNuts: 10 time-ordered chunks per class). Training frames within 8 positions of a validation frame in the same sequence are excluded (224 images, 0.8%). Near-duplicates (pHash, two-stage) are merged into one group before splitting; pairs from different classes are not merged.
 
 
+### Background images and masks (E1 only)
+- Describable Textures Dataset (DTD), 5,640 images, 47 categories, all used without selection, research use [https://www.robots.ox.ac.uk/~vgg/data/dtd/]
+    
+    1. Cimpoi M., Maji S., Kokkinos I., Mohamed S., Vedaldi A. (2014). Describing Textures in the Wild. CVPR 2014.
+- Object masks: rembg [https://github.com/danielgatis/rembg] with the U²-Net model
+    1. Qin X., Zhang Z., Huang C., Dehghan M., Zaiane O. R., Jagersand M. (2020). U²-Net: Going deeper with nested U-structure for salient object detection. Pattern Recognition, 106, 107404.
+
+DTD images and masks are not committed (`prepare_dtd.py`, `make_masks.py` regenerate them). Backgrounds of my own test photos were never used for training.
+
+
 ### Test set
 
-The test set consists of 401 photos taken with my own phone (12 class–form combinations, 30–37 photos each; peanut 67, pistachio 64, hazelnut 63, raisin 68). Nuts and dried fruits were bought in the same forms as in the training data, from 2–3 origins per class (bazaar, supermarket, marketplace). Photos vary in lighting, background, number of objects and angle. The photos do not contain GPS coordinates, people, or faces in the frame.
+The test set consists of 401 photos taken with my own phone (12 class–form combinations, 30–37 photos each; peanut 67, pistachio 64, hazelnut 63, raisin 68). Nuts and dried fruits were bought in the same forms as in the training data, from 2–3 origins per class (bazaar, supermarket, marketplace). Photos vary in lighting, background, number of objects and angle. The photos do not contain GPS coordinates, people, or faces in the frame; in photos with background = palm, only the photographer's hand is visible.
 
 The parameters of the photos are as follows:
 | Column | Values |
@@ -121,3 +131,72 @@ The repository contains reduced copies (longest side 2048 px, EXIF removed), cre
 - failure gallery of at least 12 errors 
 - 3 seeds
 - all choices on validation only
+
+
+## 6. Results (summary)
+
+All numbers come from one run of `predict.py` on the test set; tables are in `results/`, details and CIs in the report.
+
+| Model (3 seeds) | Val macro-F1 | Phone macro-F1, mean ± sd |
+|---|---|---|
+| SimpleCNN (from scratch) | 0.991 | 0.142 ± 0.020 |
+| ResNet-18 (ImageNet, fine-tuned) | 0.9995 | 0.183 ± 0.035 |
+| ResNet-18 + background randomisation (E1) | 0.998 | 0.390 ± 0.012 |
+
+| Hypothesis | Result |
+|---|---|
+| H1 ResNet > CNN on phone photos | not confirmed (CI > 0 for 1 of 3 seeds) |
+| H2 domain drop | (a) confirmed: drop 0.78–0.87 for all 6 runs; (b) smaller drop for ResNet not confirmed (CI > 0 for 1 of 3 seeds) |
+| H3 calibration | (a) confirmed for all 6 runs (confidence − accuracy 0.59–0.70); (b) confirmed for 5 of 6 runs |
+| H4 selective prediction | original version degenerate; amended version confirmed |
+| E1 background randomisation | confirmed for 3 of 3 seeds (+0.16 to +0.25 macro-F1) |
+| E2 source probe | probe > 0.80 confirmed; drop after E1 not confirmed |
+| E3 hazelnut largest drop | not confirmed (walnut: F1 = 0 for all models) |
+
+## 7. Trained weights and demo
+
+Weights of all 9 runs (`best.pt` + `val_logits.npy`): https://github.com/viktori-kir/nut-classifier-domain-shift/releases/tag/v1.0-final
+
+
+Unzip weights_v1.zip into the repository root, then:
+
+```
+pip install -r requirements.txt
+python demo.py test_set/1_Almond_kernel/almond_kernel_001.jpg --weights weights/resnet18_s0_bg/best.pt
+```
+
+Prints the top-3 classes and answers or abstains. The default threshold gives 95% coverage on validation (amended H4); set your own with `--threshold 0.9`.
+
+`demo2.py` runs the model on N random test photos and prints true class, prediction and decision for each:
+
+```
+python demo2.py --weights weights/resnet18_s0_bg/best.pt --n 10 --seed 7 --grid demo_grid.jpg
+```
+
+## 8. How to reproduce
+
+| Step | Command | Where |
+|---|---|---|
+| Data table, duplicates, split | `python build_manifest.py`, `python find_duplicates.py`, `python make_splits.py` | local |
+| Resized copies, masks, DTD | `python make_train_copies.py`, `python make_masks.py`, `python prepare_dtd.py` | local |
+| Train one run | see the `command` column in `experiments.csv` | Colab / Kaggle T4 |
+| E2 probe | `python probe_source.py --runs <runs> --data-root <data>` | GPU |
+| Test predictions (once) | `python predict.py --runs <runs> --data-root <data>` | GPU |
+| All tables and figures | `python analyze.py --runs <runs> --out results` | CPU |
+
+Seeds, commits, hardware and library versions of every run are in `experiments.csv` and `requirements_*.txt`.
+
+## 9. Repository layout
+
+| Files | Purpose |
+|---|---|
+| `manifest.csv`, `duplicates.csv`, `splits.csv` | training data table, near-duplicate pairs, train/val split |
+| `test_set/`, `metadata.csv`, `test_set_sha256.txt` | phone test set (frozen before training), labels and conditions, file hashes |
+| `nutdata.py`, `models.py`, `train.py` | data loading and augmentation, models, training |
+| `bg_augment.py` | E1 background randomisation |
+| `probe_source.py`, `predict.py`, `analyze.py` | E2 probe, test predictions, all hypotheses |
+| `outputs/<run>/` | saved val/test logits and labels of every run |
+| `results/` | tables (`h1–h4`, `e1–e3`), per-image test predictions, figures |
+| `notebooks/` | Colab and Kaggle notebooks with outputs |
+| `experiments.csv` | log of every run, including the interrupted one |
+| `demo.py`, `demo2.py` | one-command inference |
