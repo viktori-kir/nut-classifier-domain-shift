@@ -80,7 +80,7 @@ DTD images and masks are not committed (`prepare_dtd.py`, `make_masks.py` regene
 
 ### Test set
 
-The test set consists of 401 photos taken with my own phone (12 class–form combinations, 30–37 photos each; peanut 67, pistachio 64, hazelnut 63, raisin 68). Nuts and dried fruits were bought in the same forms as in the training data, from 2–3 origins per class (bazaar, supermarket, marketplace). Photos vary in lighting, background, number of objects and angle. The photos do not contain GPS coordinates, people, or faces in the frame; in photos with background = palm, only the photographer's hand is visible.
+The test set consists of 401 photos taken with my own phone (12 class–form combinations, 30–37 photos each; peanut 67, pistachio 64, hazelnut 63, raisin 68). Nuts and dried fruits were bought in the same forms as in the training data, from 2–3 origins per class (bazaar, supermarket, marketplace). Photos vary in lighting, background, number of objects and angle. The photos do not contain GPS coordinates, faces or other identifying information; in photos with background = palm, only the photographer's hand is visible.
 
 The parameters of the photos are as follows:
 | Column | Values |
@@ -140,8 +140,8 @@ All numbers come from one run of `predict.py` on the test set; tables are in `re
 | Model (3 seeds) | Val macro-F1 | Phone macro-F1, mean ± sd |
 |---|---|---|
 | SimpleCNN (from scratch) | 0.991 | 0.142 ± 0.020 |
-| ResNet-18 (ImageNet, fine-tuned) | 0.9995 | 0.183 ± 0.035 |
-| ResNet-18 + background randomisation (E1) | 0.998 | 0.390 ± 0.012 |
+| ResNet-18 (ImageNet, fine-tuned) | 0.999 | 0.183 ± 0.035 |
+| ResNet-18 + background randomisation (E1) | 0.999 | 0.390 ± 0.012 |
 
 | Hypothesis | Result |
 |---|---|
@@ -151,7 +151,7 @@ All numbers come from one run of `predict.py` on the test set; tables are in `re
 | H4 selective prediction | original version degenerate; amended version confirmed |
 | E1 background randomisation | confirmed for 3 of 3 seeds (+0.16 to +0.25 macro-F1) |
 | E2 source probe | probe > 0.80 confirmed; drop after E1 not confirmed |
-| E3 hazelnut largest drop | not confirmed (walnut: F1 = 0 for all models) |
+| E3 hazelnut largest drop | not confirmed (walnut: F1 = 0 for all 6 baseline runs) |
 
 ## 7. Trained weights and demo
 
@@ -162,6 +162,10 @@ Unzip weights_v1.zip into the repository root, then:
 
 ```
 pip install -r requirements.txt
+```
+`requirements.txt` is the local CPU environment where `demo.py` and `analyze.py` were run; training environments are in `requirements_colab_gpu.txt` and `requirements_kaggle.txt`.
+
+```
 python demo.py test_set/1_Almond_kernel/almond_kernel_001.jpg --weights weights/resnet18_s0_bg/best.pt
 ```
 
