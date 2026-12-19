@@ -2,6 +2,8 @@
 Datasets/
 data/
 weights/
+android_export/
+android-app/app/src/main/assets/nut_model.onnx
 *.zip
 
 # models and outputs

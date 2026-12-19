@@ -1,0 +1,26 @@
+{
+  "run": "resnet18_s0_bg",
+  "classes": [
+    "almond",
+    "cashew",
+    "fig",
+    "hazelnut",
+    "peanut",
+    "pistachio",
+    "raisin",
+    "walnut"
+  ],
+  "mean": [
+    0.485,
+    0.456,
+    0.406
+  ],
+  "std": [
+    0.229,
+    0.224,
+    0.225
+  ],
+  "size": 224,
+  "threshold": 0.9995242357254028,
+  "threshold_rule": "95% coverage on validation (amended H4)"
+}
