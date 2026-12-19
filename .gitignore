@@ -1,6 +1,7 @@
 # datasets and large files
 Datasets/
 data/
+weights/
 *.zip
 
 # models and outputs
