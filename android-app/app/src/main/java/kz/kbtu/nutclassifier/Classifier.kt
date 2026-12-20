@@ -8,6 +8,8 @@ import android.graphics.Bitmap
 import org.json.JSONObject
 import java.nio.FloatBuffer
 import kotlin.math.exp
+import java.nio.ByteBuffer
+import kotlin.math.abs
 
 /** Результат: вероятности 8 классов (после softmax). */
 class Prediction(val probs: FloatArray, private val classes: List<String>) {
@@ -43,40 +45,96 @@ class Classifier(context: Context) : AutoCloseable {
         session = env.createSession(context.assets.open("nut_model.onnx").readBytes())
     }
 
-    /** Resize(224) + CenterCrop(224), как в torchvision. */
-    fun preprocess(src: Bitmap): Bitmap {
-        // целевой размер считаем от исходного фото, как torchvision: короткая сторона = 224,
-        // длинная = int(224 * длинная / короткая)
-        val (w, h) = if (src.width <= src.height)
-            size to (size.toLong() * src.height / src.width).toInt()
-        else
-            (size.toLong() * src.width / src.height).toInt() to size
-        // большое фото (12 Мп) уменьшаем вдвое, пока можно: билинейное сжатие за один шаг
-        // с 4000 до 224 px даёт «лесенку» (нет сглаживания, которое делает PIL)
-        var bmp = src
-        while (bmp.width / 2 >= 2 * w && bmp.height / 2 >= 2 * h) {
-            bmp = Bitmap.createScaledBitmap(bmp, bmp.width / 2, bmp.height / 2, true)
+
+
+    /**
+     * Веса фильтра BILINEAR из Pillow (Image.resize): треугольное ядро, растянутое в scale раз
+     * при уменьшении (сглаживание). Для каждого выходного пикселя: первый входной индекс и веса.
+     */
+    private fun pilWeights(inSize: Int, outSize: Int): Pair<IntArray, Array<FloatArray>> {
+        val scale = inSize.toDouble() / outSize
+        val fs = maxOf(scale, 1.0)                 // ширина ядра: при уменьшении растёт
+        val starts = IntArray(outSize)
+        val weights = Array(outSize) { xx ->
+            val center = (xx + 0.5) * scale
+            val xmin = maxOf((center - fs + 0.5).toInt(), 0)
+            val xmax = minOf((center + fs + 0.5).toInt(), inSize)
+            starts[xx] = xmin
+            val w = DoubleArray(xmax - xmin) { x -> maxOf(0.0, 1.0 - abs((x + xmin - center + 0.5) / fs)) }
+            val s = w.sum()
+            FloatArray(w.size) { (w[it] / s).toFloat() }
         }
-        val resized = Bitmap.createScaledBitmap(bmp, w, h, true)
-        // центральный кроп; Math.rint округляет .5 к чётному, как round() в Python
+        return starts to weights
+    }
+
+    /**
+     * Resize(224) + CenterCrop(224) + нормализация, как в torchvision/Pillow.
+     * Возвращает тензор 3x224x224 (CHW).
+     */
+    fun preprocess(src: Bitmap): FloatArray {
+        val srcW = src.width
+        val srcH = src.height
+        val (w, h) = if (srcW <= srcH)
+            size to (size.toLong() * srcH / srcW).toInt()
+        else
+            (size.toLong() * srcW / srcH).toInt() to size
+
+        // Сырые байты пикселей (R,G,B,A) БЕЗ перевода цвета в sRGB.
+        // getPixels() переводит Display P3 -> sRGB, а Pillow берёт числа из JPEG как есть.
+        val stride = src.rowBytes
+        val raw = ByteBuffer.allocate(stride * srcH)
+        src.copyPixelsToBuffer(raw)
+        val px = raw.array()
+
+        // Проход 1: по горизонтали, srcH x w x 3; округляем до 8 бит, как Pillow между проходами
+        val (xs, xw) = pilWeights(srcW, w)
+        val tmp = FloatArray(srcH * w * 3)
+        for (y in 0 until srcH) {
+            for (xx in 0 until w) {
+                var r = 0f; var g = 0f; var b = 0f
+                val ws = xw[xx]
+                var o = y * stride + xs[xx] * 4
+                for (i in ws.indices) {
+                    r += ws[i] * (px[o].toInt() and 0xFF)
+                    g += ws[i] * (px[o + 1].toInt() and 0xFF)
+                    b += ws[i] * (px[o + 2].toInt() and 0xFF)
+                    o += 4
+                }
+                val t = (y * w + xx) * 3
+                tmp[t] = (r + 0.5f).toInt().coerceIn(0, 255).toFloat()
+                tmp[t + 1] = (g + 0.5f).toInt().coerceIn(0, 255).toFloat()
+                tmp[t + 2] = (b + 0.5f).toInt().coerceIn(0, 255).toFloat()
+            }
+        }
+
+        // Центральный кроп; Math.rint = round() в Python
         val left = Math.rint((w - size) / 2.0).toInt()
         val top = Math.rint((h - size) / 2.0).toInt()
-        return Bitmap.createBitmap(resized, left, top, size, size)
+
+        // Проход 2: по вертикали, только строки и столбцы кропа; сразу /255 и нормализация, CHW
+        val (ys, yw) = pilWeights(srcH, h)
+        val out = FloatArray(3 * size * size)
+        val plane = size * size
+        for (yy in 0 until size) {
+            val ws = yw[top + yy]
+            val y0 = ys[top + yy]
+            for (xx in 0 until size) {
+                var r = 0f; var g = 0f; var b = 0f
+                for (i in ws.indices) {
+                    val t = ((y0 + i) * w + (left + xx)) * 3
+                    r += ws[i] * tmp[t]; g += ws[i] * tmp[t + 1]; b += ws[i] * tmp[t + 2]
+                }
+                val p = yy * size + xx
+                out[p]             = ((r + 0.5f).toInt().coerceIn(0, 255) / 255f - mean[0]) / std[0]
+                out[plane + p]     = ((g + 0.5f).toInt().coerceIn(0, 255) / 255f - mean[1]) / std[1]
+                out[2 * plane + p] = ((b + 0.5f).toInt().coerceIn(0, 255) / 255f - mean[2]) / std[2]
+            }
+        }
+        return out
     }
 
     fun predict(src: Bitmap): Prediction {
-        val img = preprocess(src)
-        val px = IntArray(size * size)
-        img.getPixels(px, 0, size, 0, 0, size, size)          // каждый пиксель - ARGB в одном Int
-        val buf = FloatBuffer.allocate(3 * size * size)
-        for (c in 0 until 3) {                                  // CHW: сначала весь R, потом G, потом B
-            val shift = 16 - 8 * c                              // R: 16, G: 8, B: 0
-            for (p in px) {
-                val v = (p shr shift) and 0xFF
-                buf.put((v / 255f - mean[c]) / std[c])
-            }
-        }
-        buf.rewind()
+        val buf = FloatBuffer.wrap(preprocess(src))
         val shape = longArrayOf(1, 3, size.toLong(), size.toLong())
         OnnxTensor.createTensor(env, buf, shape).use { input ->
             session.run(mapOf("input" to input)).use { result ->
